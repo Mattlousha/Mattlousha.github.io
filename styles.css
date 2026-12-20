@@ -64,15 +64,6 @@ p { margin: 0 0 1rem; }
   background: var(--ink); color: var(--cream); padding: 0.6rem 1rem;
 }
 
-.eyebrow {
-  font-size: 0.71rem;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: var(--brown);
-  font-weight: 500;
-  margin: 0 0 1rem;
-}
-
 .lead {
   font-size: 1.07rem;
   color: var(--ink-soft);
@@ -264,7 +255,10 @@ p { margin: 0 0 1rem; }
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
+  transition: transform 0.25s ease;
 }
+.hero__badge:hover { transform: translateY(-2px); }
+.hero__badge:focus-visible { outline: 2px solid var(--brown); outline-offset: 2px; }
 .stars { color: #b8862f; letter-spacing: 0.12em; font-size: 0.9rem; margin: 0; }
 
 /* ---------- en-tête de page intérieure ---------- */
@@ -291,7 +285,6 @@ p { margin: 0 0 1rem; }
 .section__head h2 { margin-bottom: 1rem; }
 .section__intro { color: var(--ink-soft); margin: 0; }
 .section--dark .section__intro { color: rgba(248, 242, 234, 0.74); }
-.section--dark .eyebrow { color: #d3a982; }
 
 /* ---------- cartes services (illustrations) ---------- */
 .cards {
@@ -763,6 +756,7 @@ main.is-entering { animation: pageIn 0.34s ease both; }
   .gallery__item:hover img { transform: none; opacity: 1; }
   .card:hover { box-shadow: none; transform: none; }
   .btn:hover { transform: none; }
+  .hero__badge:hover { transform: none; }
 }
 
 /* ---------- apparition ---------- */
@@ -776,8 +770,9 @@ main.is-entering { animation: pageIn 0.34s ease both; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .reveal { opacity: 1; transform: none; transition: none; }
-  .btn:hover, .card:hover { transform: none; }
+  .btn:hover, .card:hover, .hero__badge:hover { transform: none; }
   .gallery__item img { transition: none; }
+  .hero__badge { transition: none; }
 }
 
 /* ============ tablette ============ */
@@ -873,7 +868,6 @@ main.is-entering { animation: pageIn 0.34s ease both; }
   /* sections */
   .section { padding: 2.6rem 0; }
   .section__head { margin-bottom: 1.6rem; }
-  .eyebrow { margin-bottom: 0.7rem; }
 
   /* services */
   .cards { grid-template-columns: 1fr; gap: 1rem; }

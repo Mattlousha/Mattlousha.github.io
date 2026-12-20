@@ -1,4 +1,4 @@
-/* LP Services 84 — navigation sans rechargement + interactions */
+/* LP Services 84 - navigation sans rechargement + interactions */
 (function () {
   'use strict';
 
