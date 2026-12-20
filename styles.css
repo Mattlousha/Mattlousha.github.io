@@ -941,8 +941,6 @@ main.is-entering { animation: pageIn 0.34s ease both; }
 .more { margin-top: 1.8rem; display: flex; justify-content: center; }
 .card .card__extra {
   margin: 0.75rem 0 0;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
   font-size: 0.84rem;
 }
 
