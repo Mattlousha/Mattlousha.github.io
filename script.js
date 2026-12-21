@@ -325,7 +325,6 @@
       ['Pernes-les-Fontaines', 43.9981, 5.0593, 'right', false],
       ['Morières-lès-Avignon', 43.9380, 4.9050, 'bottom', false],
       ['Le Thor', 43.9290, 4.9950, 'bottom', false],
-      ['Robion', 43.8490, 5.1110, 'right', false],
       ['Fontaine-de-Vaucluse', 43.9230, 5.1280, 'top', false]
     ];
 
