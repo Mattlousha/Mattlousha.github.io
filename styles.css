@@ -581,6 +581,9 @@ p { margin: 0 0 1rem; }
   visibility: hidden !important;
   transition: none !important;
 }
+.zone__map .map-tip.is-pinned {
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+}
 .map-tip__text {
   display: inline-block;
   transform: translateY(5px) scale(0.92);
@@ -601,27 +604,8 @@ p { margin: 0 0 1rem; }
   text-shadow: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .map-tip, .map-tip.is-visible,
+  .map-tip, .map-tip.is-visible, .zone__map .map-tip.is-pinned,
   .map-tip__text, .map-tip.is-visible .map-tip__text { transition: none; }
-}
-
-/* étiquettes qui s'effacent sur place au dézoom, pendant que la carte bouge */
-.map-tip-ghost {
-  z-index: 750;
-  font-size: 10.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  text-shadow: 0 0 3px #fffdfa, 0 0 6px #fffdfa, 0 0 9px #fffdfa;
-  pointer-events: none;
-  animation: map-tip-out 0.2s ease forwards;
-}
-.map-tip-ghost .map-tip__text {
-  transform: none;
-  transition: none;
-}
-@keyframes map-tip-out {
-  from { opacity: 1; transform: none; }
-  to { opacity: 0; transform: translateY(5px) scale(0.92); }
 }
 
 /* ---------- avis / chiffres ---------- */

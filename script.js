@@ -227,6 +227,7 @@
     var mapEl = document.getElementById('zone-map');
     if (!mapEl) return;
     if (currentMap) {
+      if (currentMap.__cleanup) currentMap.__cleanup();
       currentMap.remove();
       currentMap = null;
     }
@@ -348,9 +349,10 @@
     var maxDelaySteps = 8;
     var labelFrame = 0;
     var holdUntil = 0;
-    var holdTimer = 0;
-    var ghosts = [];
-    var ghostTimer = 0;
+    var glideUntil = 0;
+    var glideTimer = 0;
+    var glides = [];
+    var GLIDE_MS = 220;
 
     /* directions essayées dans l'ordre : la préférée, puis les autres */
     function placements(preferred) {
@@ -371,21 +373,37 @@
       if (entry.tip._updatePosition) entry.tip._updatePosition();
     }
 
+    function boxesClash(a, b, gap) {
+      return a.left < b.right + gap && a.right > b.left - gap &&
+        a.top < b.bottom + gap && a.bottom > b.top - gap;
+    }
+
     /* n'affiche que les étiquettes qui tiennent dans la carte sans se chevaucher */
     function updateLabels() {
       labelFrame = 0;
       if (!document.body.contains(mapEl)) return;
-      var now = Date.now();
-      if (now < holdUntil) {
-        clearTimeout(holdTimer);
-        holdTimer = setTimeout(scheduleLabels, holdUntil - now + 10);
-        return;
-      }
+      if (Date.now() < holdUntil) return;
+      if (Date.now() < glideUntil) return;
+      stopGlides();
       var box = mapEl.getBoundingClientRect();
       var currentZoom = map.getZoom();
+      var originX = box.left + mapEl.clientLeft;
+      var originY = box.top + mapEl.clientTop;
       var placed = [];
       var controls = [];
-      var added = 0;
+      var newEls = [];
+
+      /* relâche les étiquettes figées pendant le dézoom et les remet à leur place finale */
+      labelEntries.forEach(function (entry) {
+        if (!entry.pinned) return;
+        entry.pinned = false;
+        var pinnedEl = entry.el || (entry.el = entry.tip.getElement());
+        if (!pinnedEl) return;
+        pinnedEl.classList.remove('is-pinned');
+        pinnedEl.style.removeProperty('transform');
+        if (!entry.shown) pinnedEl.classList.add('is-frozen');
+        if (entry.tip._updatePosition) entry.tip._updatePosition();
+      });
 
       /* les boutons de zoom et la mention du fond de carte comptent comme des obstacles */
       Array.prototype.forEach.call(
@@ -410,18 +428,10 @@
             }
             var clash = false;
             for (var i = 0; i < placed.length && !clash; i++) {
-              var p = placed[i];
-              if (r.left < p.right + labelGap && r.right > p.left - labelGap &&
-                  r.top < p.bottom + labelGap && r.bottom > p.top - labelGap) {
-                clash = true;
-              }
+              if (boxesClash(r, placed[i], labelGap)) clash = true;
             }
             for (var j = 0; j < controls.length && !clash; j++) {
-              var c = controls[j];
-              if (r.left < c.right + 2 && r.right > c.left - 2 &&
-                  r.top < c.bottom + 2 && r.bottom > c.top - 2) {
-                clash = true;
-              }
+              if (boxesClash(r, controls[j], 2)) clash = true;
             }
             if (!clash) {
               rect = r;
@@ -432,86 +442,194 @@
         if (rect) {
           entry.rel = {
             left: rect.left - box.left - mapEl.clientLeft,
-            top: rect.top - box.top - mapEl.clientTop
+            top: rect.top - box.top - mapEl.clientTop,
+            width: rect.width,
+            height: rect.height
           };
+          if (el._leaflet_pos) entry.pos = { x: el._leaflet_pos.x, y: el._leaflet_pos.y };
           placed.push(rect);
         }
 
         if (rect && !entry.shown) {
-          el.style.setProperty('--tip-delay', Math.min(added, maxDelaySteps) * delayStep + 'ms');
-          el.classList.remove('is-frozen');
-          el.classList.add('is-visible');
-          entry.shown = true;
-          added++;
+          newEls.push({ el: el, entry: entry });
         } else if (!rect && entry.shown) {
           el.classList.remove('is-visible');
+          el.classList.add('is-frozen');
           entry.shown = false;
         }
       });
+
+      /* les étiquettes qui restent glissent de leur ancienne place vers la nouvelle,
+         si leur trajet ne croise aucune autre étiquette ni aucun bouton */
+      var movers = [];
+      var statics = [];
+      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reduce) {
+        labelEntries.forEach(function (entry) {
+          if (!entry.shown || !entry.rel || !entry.el) return;
+          /* les nouvelles venues ne s'affichent qu'une fois le glissement fini */
+          var to = {
+            left: entry.rel.left + originX,
+            top: entry.rel.top + originY,
+            width: entry.rel.width,
+            height: entry.rel.height
+          };
+          if (entry.fromRel && (entry.fromRel.left !== entry.rel.left || entry.fromRel.top !== entry.rel.top)) {
+            movers.push({
+              el: entry.el,
+              from: {
+                left: entry.fromRel.left + originX,
+                top: entry.fromRel.top + originY,
+                width: to.width,
+                height: to.height
+              },
+              to: to
+            });
+          } else {
+            statics.push(to);
+          }
+        });
+        controls.forEach(function (control) {
+          statics.push({ left: control.left, top: control.top, width: control.width, height: control.height });
+        });
+      }
+      var gliding = false;
+      if (movers.length && typeof movers[0].el.animate === 'function' && glidePathClear(movers, statics)) {
+        movers.forEach(function (mover) {
+          var pos = mover.el._leaflet_pos;
+          if (!pos) return;
+          var dx = mover.from.left - mover.to.left;
+          var dy = mover.from.top - mover.to.top;
+          if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+          var yStart = pos.y + dy;
+          var ease = 'cubic-bezier(0.22, 0.8, 0.3, 1)';
+          var anim = mover.el.animate(
+            [
+              { offset: 0, transform: 'translate3d(' + (pos.x + dx) + 'px, ' + yStart + 'px, 0)', easing: ease },
+              { offset: 0.55, transform: 'translate3d(' + pos.x + 'px, ' + yStart + 'px, 0)', easing: ease },
+              { offset: 1, transform: 'translate3d(' + pos.x + 'px, ' + pos.y + 'px, 0)' }
+            ],
+            { duration: GLIDE_MS }
+          );
+          gliding = true;
+          glides.push(anim);
+          anim.onfinish = function () {
+            var idx = glides.indexOf(anim);
+            if (idx >= 0) glides.splice(idx, 1);
+          };
+        });
+      }
+      if (gliding) glideUntil = Date.now() + GLIDE_MS + 20;
+
+      var baseDelay = gliding ? GLIDE_MS + 20 : 0;
+      newEls.forEach(function (item, idx) {
+        item.el.style.setProperty('--tip-delay', baseDelay + Math.min(idx, maxDelaySteps) * delayStep + 'ms');
+        item.el.classList.remove('is-frozen');
+        item.el.classList.add('is-visible');
+        item.entry.shown = true;
+      });
+      labelEntries.forEach(function (entry) { entry.fromRel = null; });
+    }
+
+    /* vérifie qu'aucune étiquette en mouvement ne croise une autre étiquette ou un bouton.
+       Chaque étiquette glisse d'abord horizontalement (0 à 55 %), puis verticalement (55 à 100 %). */
+    function glidePathClear(movers, statics) {
+      var samples = 24;
+      var fixedBoxes = statics.map(function (fixed) {
+        return { left: fixed.left, top: fixed.top, right: fixed.left + fixed.width, bottom: fixed.top + fixed.height, moving: false };
+      });
+      for (var s = 0; s <= samples; s++) {
+        var t = s / samples;
+        var px = Math.min(1, t / 0.55);
+        var py = Math.max(0, Math.min(1, (t - 0.55) / 0.45));
+        var boxes = fixedBoxes.slice();
+        movers.forEach(function (mover) {
+          var left = mover.from.left + (mover.to.left - mover.from.left) * px;
+          var top = mover.from.top + (mover.to.top - mover.from.top) * py;
+          boxes.push({ left: left, top: top, right: left + mover.to.width, bottom: top + mover.to.height, moving: true });
+        });
+        for (var i = 0; i < boxes.length; i++) {
+          for (var j = i + 1; j < boxes.length; j++) {
+            if (!boxes[i].moving && !boxes[j].moving) continue;
+            if (boxesClash(boxes[i], boxes[j], 2)) return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    function stopGlides() {
+      clearTimeout(glideTimer);
+      glideTimer = 0;
+      while (glides.length) {
+        var anim = glides.pop();
+        try { anim.cancel(); } catch (e) {}
+      }
     }
 
     function scheduleLabels() {
+      if (Date.now() < glideUntil) {
+        clearTimeout(glideTimer);
+        glideTimer = setTimeout(scheduleLabels, glideUntil - Date.now() + 10);
+        return;
+      }
       if (labelFrame) cancelAnimationFrame(labelFrame);
       labelFrame = requestAnimationFrame(updateLabels);
     }
 
-    function clearGhosts() {
-      clearTimeout(ghostTimer);
-      ghostTimer = 0;
-      while (ghosts.length) {
-        var g = ghosts.pop();
-        if (g.parentNode) g.parentNode.removeChild(g);
-      }
-    }
-
-    /* au dézoom, les étiquettes visibles s'effacent sur place pendant que la carte bouge */
-    function freezeLabels() {
-      clearGhosts();
-      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      var any = false;
+    /* au dézoom, les étiquettes restent en place pendant que la carte bouge :
+       seules celles qui vont disparaître s'effacent, les autres restent affichées */
+    function freezeLabels(targetZoom) {
+      stopGlides();
+      glideUntil = 0;
+      var anyPinned = false;
       labelEntries.forEach(function (entry) {
         if (!entry.shown) return;
         var el = entry.el || (entry.el = entry.tip.getElement());
-        if (el) {
+        if (!el || !entry.pos) return;
+        entry.fromRel = entry.rel ? { left: entry.rel.left, top: entry.rel.top } : null;
+        el.classList.add('is-pinned');
+        el.style.transform = 'translate3d(' + entry.pos.x + 'px, ' + entry.pos.y + 'px, 0)';
+        entry.pinned = true;
+        anyPinned = true;
+        if (targetZoom < entry.minZoom) {
           el.classList.remove('is-visible');
-          el.classList.add('is-frozen');
+          entry.shown = false;
         }
-        entry.shown = false;
-        if (reduce || !el || !entry.rel) return;
-        var ghost = el.cloneNode(true);
-        ghost.removeAttribute('id');
-        ghost.setAttribute('aria-hidden', 'true');
-        ghost.className = 'leaflet-tooltip map-tip-ghost';
-        ghost.style.cssText = '';
-        ghost.style.left = entry.rel.left + 'px';
-        ghost.style.top = entry.rel.top + 'px';
-        mapEl.appendChild(ghost);
-        ghosts.push(ghost);
-        any = true;
       });
-      if (any) {
-        holdUntil = Date.now() + 220;
-        ghostTimer = setTimeout(clearGhosts, 230);
-      }
+      if (anyPinned) holdUntil = Date.now() + 400;
     }
 
     function refit() {
       if (!document.body.contains(mapEl)) return;
+      stopGlides();
+      glideUntil = 0;
       map.invalidateSize();
       map.setView(center, zoom, { animate: false });
       scheduleLabels();
     }
-    map.on('zoomanim', function (e) {
-      if (e.zoom < map.getZoom()) freezeLabels();
-    });
-    map.on('zoomend moveend resize', scheduleLabels);
     map.setView(center, zoom);
+    /* enregistré après l'ouverture des info-bulles pour figer les étiquettes après leur propre animation Leaflet */
+    map.on('zoomanim', function (e) {
+      if (e.zoom < map.getZoom()) freezeLabels(e.zoom);
+    });
+    map.on('zoomend', function () {
+      holdUntil = 0;
+      glideUntil = 0;
+      updateLabels();
+    });
+    map.on('moveend resize', scheduleLabels);
     scheduleLabels();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleLabels);
     setTimeout(refit, 300);
     mapResize = refit;
     window.addEventListener('resize', mapResize);
 
+    map.__cleanup = function () {
+      stopGlides();
+      holdUntil = 0;
+      glideUntil = 0;
+    };
     currentMap = map;
   }
 
