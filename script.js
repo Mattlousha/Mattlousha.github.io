@@ -295,6 +295,7 @@
       labelEntries.push({
         tip: tip,
         el: tip.getElement ? tip.getElement() : null,
+        name: name,
         preferred: direction,
         minZoom: minZoom,
         shown: false
@@ -346,6 +347,10 @@
     var delayStep = 45;
     var maxDelaySteps = 8;
     var labelFrame = 0;
+    var holdUntil = 0;
+    var holdTimer = 0;
+    var ghosts = [];
+    var ghostTimer = 0;
 
     /* directions essayées dans l'ordre : la préférée, puis les autres */
     function placements(preferred) {
@@ -370,6 +375,12 @@
     function updateLabels() {
       labelFrame = 0;
       if (!document.body.contains(mapEl)) return;
+      var now = Date.now();
+      if (now < holdUntil) {
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(scheduleLabels, holdUntil - now + 10);
+        return;
+      }
       var box = mapEl.getBoundingClientRect();
       var currentZoom = map.getZoom();
       var placed = [];
@@ -418,10 +429,17 @@
             }
           }
         }
-        if (rect) placed.push(rect);
+        if (rect) {
+          entry.rel = {
+            left: rect.left - box.left - mapEl.clientLeft,
+            top: rect.top - box.top - mapEl.clientTop
+          };
+          placed.push(rect);
+        }
 
         if (rect && !entry.shown) {
           el.style.setProperty('--tip-delay', Math.min(added, maxDelaySteps) * delayStep + 'ms');
+          el.classList.remove('is-frozen');
           el.classList.add('is-visible');
           entry.shown = true;
           added++;
@@ -437,12 +455,55 @@
       labelFrame = requestAnimationFrame(updateLabels);
     }
 
+    function clearGhosts() {
+      clearTimeout(ghostTimer);
+      ghostTimer = 0;
+      while (ghosts.length) {
+        var g = ghosts.pop();
+        if (g.parentNode) g.parentNode.removeChild(g);
+      }
+    }
+
+    /* au dézoom, les étiquettes visibles s'effacent sur place pendant que la carte bouge */
+    function freezeLabels() {
+      clearGhosts();
+      var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      var any = false;
+      labelEntries.forEach(function (entry) {
+        if (!entry.shown) return;
+        var el = entry.el || (entry.el = entry.tip.getElement());
+        if (el) {
+          el.classList.remove('is-visible');
+          el.classList.add('is-frozen');
+        }
+        entry.shown = false;
+        if (reduce || !el || !entry.rel) return;
+        var ghost = el.cloneNode(true);
+        ghost.removeAttribute('id');
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.className = 'leaflet-tooltip map-tip-ghost';
+        ghost.style.cssText = '';
+        ghost.style.left = entry.rel.left + 'px';
+        ghost.style.top = entry.rel.top + 'px';
+        mapEl.appendChild(ghost);
+        ghosts.push(ghost);
+        any = true;
+      });
+      if (any) {
+        holdUntil = Date.now() + 220;
+        ghostTimer = setTimeout(clearGhosts, 230);
+      }
+    }
+
     function refit() {
       if (!document.body.contains(mapEl)) return;
       map.invalidateSize();
       map.setView(center, zoom, { animate: false });
       scheduleLabels();
     }
+    map.on('zoomanim', function (e) {
+      if (e.zoom < map.getZoom()) freezeLabels();
+    });
     map.on('zoomend moveend resize', scheduleLabels);
     map.setView(center, zoom);
     scheduleLabels();

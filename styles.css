@@ -569,20 +569,26 @@ p { margin: 0 0 1rem; }
   text-shadow: 0 0 3px #fffdfa, 0 0 6px #fffdfa, 0 0 9px #fffdfa;
   opacity: 0 !important;
   visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0s linear 0.2s;
 }
 .map-tip.is-visible {
   opacity: 1 !important;
   visibility: visible;
-  transition: opacity 0.24s ease var(--tip-delay, 0ms);
+  transition: opacity 0.24s ease var(--tip-delay, 0ms), visibility 0s linear 0s;
 }
-.map-tip__text { display: inline-block; }
+.map-tip.is-frozen {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  transition: none !important;
+}
+.map-tip__text {
+  display: inline-block;
+  transform: translateY(5px) scale(0.92);
+  transition: transform 0.2s ease;
+}
 .map-tip.is-visible .map-tip__text {
-  animation: map-tip-in 0.34s cubic-bezier(0.22, 0.8, 0.3, 1) both;
-  animation-delay: var(--tip-delay, 0ms);
-}
-@keyframes map-tip-in {
-  from { transform: translateY(5px) scale(0.92); }
-  to { transform: none; }
+  transform: none;
+  transition: transform 0.34s cubic-bezier(0.22, 0.8, 0.3, 1) var(--tip-delay, 0ms);
 }
 .map-tip::before { display: none; }
 .map-tip--base {
@@ -595,8 +601,27 @@ p { margin: 0 0 1rem; }
   text-shadow: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .map-tip, .map-tip.is-visible { transition: none; }
-  .map-tip.is-visible .map-tip__text { animation: none; }
+  .map-tip, .map-tip.is-visible,
+  .map-tip__text, .map-tip.is-visible .map-tip__text { transition: none; }
+}
+
+/* étiquettes qui s'effacent sur place au dézoom, pendant que la carte bouge */
+.map-tip-ghost {
+  z-index: 750;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #fffdfa, 0 0 6px #fffdfa, 0 0 9px #fffdfa;
+  pointer-events: none;
+  animation: map-tip-out 0.2s ease forwards;
+}
+.map-tip-ghost .map-tip__text {
+  transform: none;
+  transition: none;
+}
+@keyframes map-tip-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(5px) scale(0.92); }
 }
 
 /* ---------- avis / chiffres ---------- */
