@@ -567,6 +567,22 @@ p { margin: 0 0 1rem; }
   color: var(--ink);
   white-space: nowrap;
   text-shadow: 0 0 3px #fffdfa, 0 0 6px #fffdfa, 0 0 9px #fffdfa;
+  opacity: 0 !important;
+  visibility: hidden;
+}
+.map-tip.is-visible {
+  opacity: 1 !important;
+  visibility: visible;
+  transition: opacity 0.24s ease var(--tip-delay, 0ms);
+}
+.map-tip__text { display: inline-block; }
+.map-tip.is-visible .map-tip__text {
+  animation: map-tip-in 0.34s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+  animation-delay: var(--tip-delay, 0ms);
+}
+@keyframes map-tip-in {
+  from { transform: translateY(5px) scale(0.92); }
+  to { transform: none; }
 }
 .map-tip::before { display: none; }
 .map-tip--base {
@@ -577,6 +593,10 @@ p { margin: 0 0 1rem; }
   padding: 2px 7px;
   font-weight: 600;
   text-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-tip, .map-tip.is-visible { transition: none; }
+  .map-tip.is-visible .map-tip__text { animation: none; }
 }
 
 /* ---------- avis / chiffres ---------- */

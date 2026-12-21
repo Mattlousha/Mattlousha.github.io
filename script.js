@@ -280,64 +280,174 @@
       fillOpacity: 0.08
     }).addTo(map);
 
-    L.circleMarker([44.0402, 4.8991], {
+    /* étiquettes : l'ordre ci-dessous sert de priorité en cas de gêne.
+       Bédarrides passe toujours en premier, puis les grandes villes,
+       puis les villes secondaires, qui n'apparaissent qu'à partir du zoom 10. */
+    var labelEntries = [];
+    var ZOOM_SECONDARY = 10;
+
+    function addLabel(marker, name, direction, className, minZoom, offset) {
+      var options = { permanent: true, direction: direction, className: className, opacity: 1 };
+      if (offset) options.offset = offset;
+      marker.bindTooltip('<span class="map-tip__text">' + name + '</span>', options);
+      var tip = marker.getTooltip();
+      if (!tip) return;
+      labelEntries.push({
+        tip: tip,
+        el: tip.getElement ? tip.getElement() : null,
+        preferred: direction,
+        minZoom: minZoom,
+        shown: false
+      });
+    }
+
+    var baseMarker = L.circleMarker([44.0402, 4.8991], {
       radius: 7,
       color: '#fffdfa',
       weight: 3,
       fillColor: '#241c17',
       fillOpacity: 1
-    }).addTo(map).bindTooltip('Bédarrides', {
-      permanent: true,
-      direction: 'bottom',
-      className: 'map-tip map-tip--base',
-      offset: [0, 6]
-    });
+    }).addTo(map);
+    addLabel(baseMarker, 'Bédarrides', 'bottom', 'map-tip map-tip--base', 0, [0, 6]);
 
-    /* villes du Vaucluse, réparties dans toute la zone */
+    /* villes du Vaucluse, de la plus importante à la plus petite en cas de gêne */
     var towns = [
-      ['Orange', 44.1378, 4.8083, 'left'],
-      ['Courthézon', 44.0874, 4.8859, 'right'],
-      ['Châteauneuf-du-Pape', 44.0560, 4.8326, 'left'],
-      ['Sarrians', 44.0862, 4.9727, 'top'],
-      ['Carpentras', 44.0600, 5.0481, 'right'],
-      ['Pernes-les-Fontaines', 43.9981, 5.0593, 'right'],
-      ['Monteux', 44.0356, 4.9967, 'top'],
-      ['Sorgues', 44.0092, 4.8736, 'left'],
-      ['Avignon', 43.9493, 4.8055, 'left'],
-      ['Morières-lès-Avignon', 43.9380, 4.9050, 'bottom'],
-      ['Le Thor', 43.9290, 4.9950, 'bottom'],
-      ["L'Isle-sur-la-Sorgue", 43.9196, 5.0514, 'right'],
-      ['Fontaine-de-Vaucluse', 43.9230, 5.1280, 'right'],
-      ['Cavaillon', 43.8374, 5.0393, 'bottom'],
-      ['Robion', 43.8490, 5.1110, 'right']
+      ['Avignon', 43.9493, 4.8055, 'left', true],
+      ['Orange', 44.1378, 4.8083, 'left', true],
+      ['Carpentras', 44.0600, 5.0481, 'right', true],
+      ["L'Isle-sur-la-Sorgue", 43.9196, 5.0514, 'right', true],
+      ['Cavaillon', 43.8374, 5.0393, 'bottom', true],
+      ['Sorgues', 44.0092, 4.8736, 'left', false],
+      ['Monteux', 44.0356, 4.9967, 'top', false],
+      ['Courthézon', 44.0874, 4.8859, 'top', false],
+      ['Sarrians', 44.0862, 4.9727, 'top', false],
+      ['Châteauneuf-du-Pape', 44.0560, 4.8326, 'left', false],
+      ['Pernes-les-Fontaines', 43.9981, 5.0593, 'right', false],
+      ['Morières-lès-Avignon', 43.9380, 4.9050, 'bottom', false],
+      ['Le Thor', 43.9290, 4.9950, 'bottom', false],
+      ['Robion', 43.8490, 5.1110, 'right', false],
+      ['Fontaine-de-Vaucluse', 43.9230, 5.1280, 'top', false]
     ];
 
-    /* sur téléphone, on garde seulement les villes principales pour éviter les chevauchements */
-    var mobileTowns = ['Orange', 'Carpentras', 'Avignon', "L'Isle-sur-la-Sorgue", 'Cavaillon'];
     towns.forEach(function (t) {
-      if (small && mobileTowns.indexOf(t[0]) === -1) return;
-      L.circleMarker([t[1], t[2]], {
+      var marker = L.circleMarker([t[1], t[2]], {
         radius: 3.5,
         color: '#7b4a35',
         weight: 1.5,
         fillColor: '#fffdfa',
         fillOpacity: 1
-      }).addTo(map).bindTooltip(t[0], {
-        permanent: true,
-        direction: t[3],
-        className: 'map-tip'
-      });
+      }).addTo(map);
+      addLabel(marker, t[0], t[3], 'map-tip', t[4] ? 0 : ZOOM_SECONDARY);
     });
 
     var zoom = small ? 9 : 9.5;
     var center = [43.995, 4.935];
+    var edgePad = 4;
+    var labelGap = 5;
+    var delayStep = 45;
+    var maxDelaySteps = 8;
+    var labelFrame = 0;
+
+    /* directions essayées dans l'ordre : la préférée, puis les autres */
+    function placements(preferred) {
+      if (preferred === 'left' || preferred === 'right') {
+        return [preferred, preferred === 'left' ? 'right' : 'left', 'bottom', 'top'];
+      }
+      if (preferred === 'top' || preferred === 'bottom') {
+        return [preferred, preferred === 'top' ? 'bottom' : 'top', 'left', 'right'];
+      }
+      return [preferred];
+    }
+
+    /* change le côté de l'étiquette et la replace autour du point (Leaflet 1.9.4) */
+    function placeLabel(entry, direction) {
+      if (entry.dir === direction) return;
+      entry.dir = direction;
+      entry.tip.options.direction = direction;
+      if (entry.tip._updatePosition) entry.tip._updatePosition();
+    }
+
+    /* n'affiche que les étiquettes qui tiennent dans la carte sans se chevaucher */
+    function updateLabels() {
+      labelFrame = 0;
+      if (!document.body.contains(mapEl)) return;
+      var box = mapEl.getBoundingClientRect();
+      var currentZoom = map.getZoom();
+      var placed = [];
+      var controls = [];
+      var added = 0;
+
+      /* les boutons de zoom et la mention du fond de carte comptent comme des obstacles */
+      Array.prototype.forEach.call(
+        mapEl.querySelectorAll('.leaflet-control-zoom, .leaflet-control-attribution'),
+        function (control) { controls.push(control.getBoundingClientRect()); }
+      );
+
+      labelEntries.forEach(function (entry) {
+        var el = entry.el || (entry.el = entry.tip.getElement());
+        if (!el) return;
+
+        var rect = null;
+        if (currentZoom >= entry.minZoom) {
+          var tries = placements(entry.preferred);
+          for (var k = 0; k < tries.length; k++) {
+            placeLabel(entry, tries[k]);
+            var r = el.getBoundingClientRect();
+            if (r.width <= 0 ||
+                r.left < box.left + edgePad || r.right > box.right - edgePad ||
+                r.top < box.top + edgePad || r.bottom > box.bottom - edgePad) {
+              continue;
+            }
+            var clash = false;
+            for (var i = 0; i < placed.length && !clash; i++) {
+              var p = placed[i];
+              if (r.left < p.right + labelGap && r.right > p.left - labelGap &&
+                  r.top < p.bottom + labelGap && r.bottom > p.top - labelGap) {
+                clash = true;
+              }
+            }
+            for (var j = 0; j < controls.length && !clash; j++) {
+              var c = controls[j];
+              if (r.left < c.right + 2 && r.right > c.left - 2 &&
+                  r.top < c.bottom + 2 && r.bottom > c.top - 2) {
+                clash = true;
+              }
+            }
+            if (!clash) {
+              rect = r;
+              break;
+            }
+          }
+        }
+        if (rect) placed.push(rect);
+
+        if (rect && !entry.shown) {
+          el.style.setProperty('--tip-delay', Math.min(added, maxDelaySteps) * delayStep + 'ms');
+          el.classList.add('is-visible');
+          entry.shown = true;
+          added++;
+        } else if (!rect && entry.shown) {
+          el.classList.remove('is-visible');
+          entry.shown = false;
+        }
+      });
+    }
+
+    function scheduleLabels() {
+      if (labelFrame) cancelAnimationFrame(labelFrame);
+      labelFrame = requestAnimationFrame(updateLabels);
+    }
 
     function refit() {
       if (!document.body.contains(mapEl)) return;
       map.invalidateSize();
       map.setView(center, zoom, { animate: false });
+      scheduleLabels();
     }
+    map.on('zoomend moveend resize', scheduleLabels);
     map.setView(center, zoom);
+    scheduleLabels();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleLabels);
     setTimeout(refit, 300);
     mapResize = refit;
     window.addEventListener('resize', mapResize);
