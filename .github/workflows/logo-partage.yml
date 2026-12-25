@@ -37,7 +37,7 @@ jobs:
               '<meta property="og:image:height" content="630">\n'
               '<meta property="og:image:alt" content="Logo LP Services 84, peinture et rénovation à Bédarrides">'
           )
-          pages = ["index.html", "services.html", "realisations.html", "contact.html", "mentions-legales.html", "confidentialite.html", "404.html"]
+          pages = ["index.html", "services.html", "realisations.html", "contact.html", "mentions-legales.html", "confidentialite.html"]
           texts = {}
           for name in pages:
               t = Path(name).read_text(encoding="utf-8")
