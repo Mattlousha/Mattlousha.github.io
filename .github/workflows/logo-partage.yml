@@ -1,0 +1,62 @@
+name: Logo pour les apercus de partage
+on:
+  push:
+    paths:
+      - ".github/workflows/logo-partage.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  maj:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fabriquer l'image de partage et mettre a jour les pages
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          bg = (248, 242, 234)
+          W, H = 1200, 630
+          logo = Image.open("assets/logo-transparent.png").convert("RGBA")
+          scale = min(760 / logo.width, 520 / logo.height)
+          nw, nh = round(logo.width * scale), round(logo.height * scale)
+          logo = logo.resize((nw, nh), Image.LANCZOS)
+          canvas = Image.new("RGB", (W, H), bg)
+          x = (W - nw) // 2
+          y = (H - nh) // 2
+          canvas.paste(logo, (x, y), logo)
+          out = Path("assets/partage-logo.jpg")
+          canvas.save(out, "JPEG", quality=88, optimize=True, progressive=True)
+          print("image:", out, out.stat().st_size, "octets", canvas.size)
+          old = '<meta property="og:image" content="https://lpservices84.com/assets/apres-3.jpg">'
+          new = (
+              '<meta property="og:image" content="https://mattlousha.github.io/assets/partage-logo.jpg">\n'
+              '<meta property="og:image:width" content="1200">\n'
+              '<meta property="og:image:height" content="630">\n'
+              '<meta property="og:image:alt" content="Logo LP Services 84, peinture et rénovation à Bédarrides">'
+          )
+          pages = ["index.html", "services.html", "realisations.html", "contact.html", "mentions-legales.html", "confidentialite.html", "404.html"]
+          texts = {}
+          for name in pages:
+              t = Path(name).read_text(encoding="utf-8")
+              n = t.count(old)
+              print(name, "occurrences:", n)
+              texts[name] = t
+          if any(t.count(old) != 1 for t in texts.values()):
+              raise SystemExit("Balise og:image introuvable ou multiple, rien modifie")
+          for name, t in texts.items():
+              Path(name).write_text(t.replace(old, new), encoding="utf-8")
+          wf = Path(".github/workflows/logo-partage.yml")
+          if wf.exists():
+              wf.unlink()
+          print("Termine")
+          PY
+      - name: Enregistrer la modification
+        run: |
+          git config user.name "Mattlousha"
+          git config user.email "mat842006@gmail.com"
+          git add -A
+          git commit -m "Mettre le logo comme image de partage"
+          git push
